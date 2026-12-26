@@ -14,12 +14,13 @@ export async function GET(request: NextRequest) {
       orderBy: { createdAt: "desc" },
     });
 
-    // Statuts du document source (facture / proforma) : livraison & paiement d'origine
+    // Statuts + date du document source (facture / proforma) : livraison, paiement
+    // et date métier du document d'origine (utilisés par les filtres de l'onglet).
     const sourceIds = [...new Set(purchases.map((p) => p.sourceId))];
     const sources = sourceIds.length
       ? await db.invoice.findMany({
           where: { id: { in: sourceIds } },
-          select: { id: true, deliveryStatus: true, paymentStatus: true },
+          select: { id: true, deliveryStatus: true, paymentStatus: true, date: true },
         })
       : [];
     const sourceMap = new Map(sources.map((s) => [s.id, s]));
@@ -29,6 +30,7 @@ export async function GET(request: NextRequest) {
         ...p,
         sourceDeliveryStatus: sourceMap.get(p.sourceId)?.deliveryStatus ?? null,
         sourcePaymentStatus: sourceMap.get(p.sourceId)?.paymentStatus ?? null,
+        sourceDate: sourceMap.get(p.sourceId)?.date ?? null,
       }))
     );
   } catch (error) {

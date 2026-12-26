@@ -408,6 +408,11 @@ export function CreditPurchasesView({ destination }: { destination: "COMMERCANT"
   const { toast } = useToast();
 
   const [q, setQ] = useState("");
+  const [payment, setPayment] = useState("");
+  const [delivery, setDelivery] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const debouncedQ = useDebouncedValue(q);
   const { data: purchases, loading, refetch } = useFetch<CreditPurchase[]>(
     `/api/credit-purchases?destination=${destination}`
@@ -512,24 +517,48 @@ export function CreditPurchasesView({ destination }: { destination: "COMMERCANT"
     }
   };
 
+  // Filtres identiques à l'onglet Factures : recherche, paiement, livraison, dates.
   const filtered = useMemo(() => {
     const list = purchases ?? [];
     const needle = debouncedQ.trim().toLowerCase();
-    if (!needle) return list;
-    return list.filter(
-      (p) =>
-        p.number.toLowerCase().includes(needle) ||
-        p.tier.toLowerCase().includes(needle) ||
-        (p.note ?? "").toLowerCase().includes(needle)
-    );
-  }, [purchases, debouncedQ]);
+    const fromTs = from ? new Date(`${from}T00:00:00`).getTime() : null;
+    const toTs = to ? new Date(`${to}T23:59:59.999`).getTime() : null;
+    return list.filter((p) => {
+      if (
+        needle &&
+        !p.number.toLowerCase().includes(needle) &&
+        !p.tier.toLowerCase().includes(needle) &&
+        !(p.note ?? "").toLowerCase().includes(needle)
+      ) {
+        return false;
+      }
+      if (payment && statusOf(p) !== payment) return false;
+      if (delivery && (p.sourceDeliveryStatus ?? null) !== delivery) return false;
+      // Filtre par date : date du document d'origine (sinon date de création)
+      if (fromTs !== null || toTs !== null) {
+        const docTs = new Date(p.sourceDate ?? p.createdAt).getTime();
+        if (Number.isNaN(docTs)) return false;
+        if (fromTs !== null && docTs < fromTs) return false;
+        if (toTs !== null && docTs > toTs) return false;
+      }
+      return true;
+    });
+  }, [purchases, debouncedQ, payment, delivery, from, to]);
 
+  const resetFilters = () => {
+    setQ("");
+    setPayment("");
+    setDelivery("");
+    setFrom("");
+    setTo("");
+  };
+
+  // Résumé calculé sur la liste filtrée (comme dans l'onglet Factures)
   const stats = useMemo(() => {
-    const list = purchases ?? [];
-    const total = list.reduce((s, p) => s + p.total, 0);
-    const paid = list.reduce((s, p) => s + p.amountPaid, 0);
-    return { count: list.length, total, paid, reste: total - paid };
-  }, [purchases]);
+    const total = filtered.reduce((s, p) => s + p.total, 0);
+    const paid = filtered.reduce((s, p) => s + p.amountPaid, 0);
+    return { count: filtered.length, total, paid, reste: total - paid };
+  }, [filtered]);
 
   const doDelete = async () => {
     if (!deleting) return;
@@ -607,19 +636,74 @@ export function CreditPurchasesView({ destination }: { destination: "COMMERCANT"
         </Card>
       </div>
 
-      {/* Recherche */}
+      {/* Recherche & filtres — identiques à l'onglet Factures */}
       <Card>
-        <CardContent className="p-4">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Rechercher par numéro, commerçant ou note…"
-              className="pl-8"
-              aria-label="Rechercher un achat à crédit"
-            />
+        <CardContent className="p-4 space-y-3">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="relative flex-1">
+              <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Rechercher par numéro, commerçant ou note…"
+                className="pl-8"
+                aria-label="Rechercher un achat à crédit"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:flex">
+              <select
+                value={payment}
+                onChange={(e) => setPayment(e.target.value)}
+                className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+                aria-label="Filtrer par paiement"
+              >
+                <option value="">Paiement : tous</option>
+                <option value="PAYE">Payé</option>
+                <option value="PARTIEL">Partiel</option>
+                <option value="NON_PAYE">Non payé</option>
+              </select>
+              <select
+                value={delivery}
+                onChange={(e) => setDelivery(e.target.value)}
+                className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+                aria-label="Filtrer par livraison"
+              >
+                <option value="">Livraison : toutes</option>
+                <option value="LIVRE">Livré</option>
+                <option value="NON_LIVRE">Non livré</option>
+              </select>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAdvanced((v) => !v)}
+                className="col-span-2 sm:col-span-1"
+              >
+                {showAdvanced ? "Masquer" : "Plus de filtres"}
+              </Button>
+            </div>
           </div>
+          {showAdvanced && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 border-t pt-3">
+              <div className="space-y-1">
+                <Label htmlFor="cf-from" className="text-xs">Du</Label>
+                <Input id="cf-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="cf-to" className="text-xs">Au</Label>
+                <Input id="cf-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9" />
+              </div>
+            </div>
+          )}
+          {(payment || delivery || from || to) && (
+            <div className="flex items-center justify-between gap-2 border-t pt-2">
+              <p className="text-xs text-muted-foreground">
+                Filtres actifs — {filtered.length} résultat{filtered.length > 1 ? "s" : ""}
+              </p>
+              <Button variant="ghost" size="sm" onClick={resetFilters} className="h-8">
+                Réinitialiser
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -633,16 +717,29 @@ export function CreditPurchasesView({ destination }: { destination: "COMMERCANT"
               ))}
             </div>
           ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 p-10 text-center">
-              <Icon className="h-10 w-10 text-muted-foreground/40" aria-hidden />
-              <p className="font-semibold">Aucun achat à crédit</p>
-              <p className="max-w-md text-sm text-muted-foreground">
-                Créez une facture à crédit directement ici avec le bouton{' '}
-                <strong>« Nouvelle facture »</strong>, ou transférez un document depuis les onglets{' '}
-                <strong>Factures</strong> / <strong>Proforma</strong> via son menu{' '}
-                <strong>« Transférer en achat à crédit »</strong>.
-              </p>
-            </div>
+            (purchases ?? []).length > 0 ? (
+              <div className="flex flex-col items-center gap-2 p-10 text-center">
+                <Search className="h-10 w-10 text-muted-foreground/40" aria-hidden />
+                <p className="font-semibold">Aucun achat à crédit ne correspond à vos filtres</p>
+                <p className="max-w-md text-sm text-muted-foreground">
+                  Modifiez ou réinitialisez les filtres (paiement, livraison, dates) pour voir plus de résultats.
+                </p>
+                <Button variant="outline" size="sm" onClick={resetFilters} className="mt-1">
+                  Réinitialiser les filtres
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-2 p-10 text-center">
+                <Icon className="h-10 w-10 text-muted-foreground/40" aria-hidden />
+                <p className="font-semibold">Aucun achat à crédit</p>
+                <p className="max-w-md text-sm text-muted-foreground">
+                  Créez une facture à crédit directement ici avec le bouton{' '}
+                  <strong>« Nouvelle facture »</strong>, ou transférez un document depuis les onglets{' '}
+                  <strong>Factures</strong> / <strong>Proforma</strong> via son menu{' '}
+                  <strong>« Transférer en achat à crédit »</strong>.
+                </p>
+              </div>
+            )
           ) : (
             <div className="overflow-x-auto">
               <Table>

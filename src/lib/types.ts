@@ -133,6 +133,8 @@ export interface CreditPurchase {
   /** Statuts du document source (facture / proforma d'origine) */
   sourceDeliveryStatus?: string | null;
   sourcePaymentStatus?: string | null;
+  /** Date métier du document source (facture / proforma d'origine) */
+  sourceDate?: string | null;
 }
 
 export interface PurchaseItem {
